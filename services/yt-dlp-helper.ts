@@ -42,16 +42,30 @@ export const matchEvent = (streams: ILiveStream[], title: string): ILiveStream |
 };
 
 export const getEventStream = async (videoId: string): Promise<string | undefined> => {
-  const options = ['--print', '%(manifest_url)s'];
+  const baseOptions = [
+    '--js-runtimes',
+    'node',
+    '--remote-components',
+    'ejs:github',
+  ];
 
   try {
-    const streamRaw = await ytdlp.execPromise([`https://www.youtube.com/watch?v=${videoId}`, ...options]);
+    const jsonRaw = await ytdlp.execPromise([`https://www.youtube.com/watch?v=${videoId}`, ...baseOptions, '--dump-single-json']);
+    const info = JSON.parse(jsonRaw);
+    const masterUrl: string | undefined = info?.formats?.find((f: any) => f.manifest_url && f.manifest_url.startsWith('http'))?.manifest_url;
 
-    if (streamRaw && streamRaw.length > 0) {
-      return streamRaw.trim();
-    } else {
-      throw new Error(`Could not get m3u8 for video: ${videoId}`);
+    if (masterUrl) {
+      return masterUrl;
     }
+
+    const streamRaw = await ytdlp.execPromise([`https://www.youtube.com/watch?v=${videoId}`, ...baseOptions, '-f', 'bv*[protocol^=m3u8]/bv*', '-g']);
+    const fallbackUrl = streamRaw?.split('\n')[0]?.trim();
+
+    if (fallbackUrl && fallbackUrl !== 'NA' && fallbackUrl.startsWith('http')) {
+      return fallbackUrl;
+    }
+
+    throw new Error(`Could not get m3u8 for video: ${videoId}`);
   } catch (e) {
     console.error(e);
     console.log('Could not get m3u8 for video: ', videoId);

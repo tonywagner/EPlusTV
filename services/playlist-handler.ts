@@ -64,7 +64,7 @@ const getTargetDuration = (chunklist: string, divide = true): number => {
 };
 
 const handleDateranges = (manifest: string, network: string): string => {
-  if (network !== 'foxone') {
+  if (!['foxone', 'pwhl'].includes(network)) {
     return manifest;
   }
   return manifest.replace(/#EXT-X-DATERANGE.*\n/gm, '');
@@ -140,7 +140,7 @@ export class PlaylistHandler {
         headers: headers,
       });
 
-      const processedManifest = this.network === 'foxone' ? handleDateranges(manifest, this.network) : manifest;
+      const processedManifest = ['foxone', 'pwhl'].includes(this.network) ? handleDateranges(manifest, this.network) : manifest;
 
       if (resHeaders['set-cookie']) {
         this.overlayCookies = resHeaders['set-cookie'];
@@ -149,7 +149,7 @@ export class PlaylistHandler {
       const realManifestUrl = request.res.responseUrl;
 
       let urlParams = '';
-      if (this.network === 'foxsports' || this.network === 'foxone') {
+      if (this.network === 'foxsports' || ['foxone', 'pwhl'].includes(this.network)) {
         try {
           const parsedUrl = new URL(realManifestUrl);
           urlParams = parsedUrl.search;
@@ -230,9 +230,9 @@ export class PlaylistHandler {
         audioTracks.forEach(track => {
           if (track && track[1]) {
             const fullChunklistUrl = parseReplacementUrl(track[1], realManifestUrl);
-            const chunklistUrlForName = this.network === 'foxone' && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
+            const chunklistUrlForName = ['foxone', 'pwhl'].includes(this.network) && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
             const chunklistName = cacheLayer.getChunklistFromUrl(chunklistUrlForName);
-            if (this.network === 'foxone' && isUHDStream) {
+            if (['foxone', 'pwhl'].includes(this.network) && isUHDStream) {
               const fullUrl = urlParams ? mergeQueryParams(fullChunklistUrl, urlParams) : fullChunklistUrl;
               this.chunklistUrlMap.set(chunklistName, fullUrl);
             }
@@ -244,10 +244,10 @@ export class PlaylistHandler {
         subTracks.forEach(track => {
           if (track && track[1]) {
             const fullChunklistUrl = parseReplacementUrl(track[1], realManifestUrl);
-            const chunklistUrlForName = this.network === 'foxone' && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
+            const chunklistUrlForName = ['foxone', 'pwhl'].includes(this.network) && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
             const chunklistName = cacheLayer.getChunklistFromUrl(chunklistUrlForName);
             this.subtitleChunklists.add(chunklistName);
-            if (this.network === 'foxone' && isUHDStream) {
+            if (['foxone', 'pwhl'].includes(this.network) && isUHDStream) {
               const fullUrl = urlParams ? mergeQueryParams(fullChunklistUrl, urlParams) : fullChunklistUrl;
               this.chunklistUrlMap.set(chunklistName, fullUrl);
             }
@@ -255,7 +255,7 @@ export class PlaylistHandler {
           }
         });
 
-        if (this.network === 'foxone' && isUHDStream && audioTracks.length === 0 && subTracks.length === 0) {
+        if (['foxone', 'pwhl'].includes(this.network) && isUHDStream && audioTracks.length === 0 && subTracks.length === 0) {
           if (playlist.media && playlist.media.length > 0) {
             playlist.media.forEach(media => {
               if (media.type === 'AUDIO' || media.type === 'SUBTITLES') {
@@ -288,9 +288,9 @@ export class PlaylistHandler {
 
       playlist.variants?.forEach(variant => {
         const fullChunklistUrl = parseReplacementUrl(variant.uri, realManifestUrl);
-        const chunklistUrlForName = this.network === 'foxone' && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
+        const chunklistUrlForName = ['foxone', 'pwhl'].includes(this.network) && isUHDStream ? cleanForChunklist(fullChunklistUrl) : fullChunklistUrl;
         const chunklistName = cacheLayer.getChunklistFromUrl(chunklistUrlForName);
-        if (this.network === 'foxone' && isUHDStream) {
+        if (['foxone', 'pwhl'].includes(this.network) && isUHDStream) {
           const fullUrl = urlParams ? mergeQueryParams(fullChunklistUrl, urlParams) : fullChunklistUrl;
           this.chunklistUrlMap.set(chunklistName, fullUrl);
         }
@@ -301,7 +301,7 @@ export class PlaylistHandler {
         const fullKeyUrl = isRelativeUrl(key.uri)
           ? usesHostRoot(key.uri)
             ? convertHostUrl(key.uri, realManifestUrl)
-            : this.network === 'foxone'
+            : ['foxone', 'pwhl'].includes(this.network)
               ? cleanUrl(`${createBaseUrl(realManifestUrl)}${key.uri}`)
               : cleanUrl(`${realManifestUrl}${key.uri}`)
           : key.uri;
@@ -355,7 +355,7 @@ export class PlaylistHandler {
         headers: headers,
       });
 
-      const processedChunklist = this.network === 'foxone' ? handleDateranges(chunkList, this.network) : chunkList;
+      const processedChunklist = ['foxone', 'pwhl'].includes(this.network) ? handleDateranges(chunkList, this.network) : chunkList;
 
       const realChunklistUrl = request.res.responseUrl;
       const baseManifestUrl = cleanUrl(createBaseUrlChunklist(realChunklistUrl, this.network));
@@ -370,7 +370,7 @@ export class PlaylistHandler {
       const segmentExt = this.subtitleChunklists.has(chunkListId) ? 'vtt' : 'ts';
 
       const shouldProxy =
-        proxyAllSegments || (this.network !== 'foxone' && baseManifestUrl.includes('akamai')) || this.network === 'mlbtv' || this.network === 'midco';
+        proxyAllSegments || (!['foxone', 'pwhl'].includes(this.network) && baseManifestUrl.includes('akamai')) || this.network === 'mlbtv' || this.network === 'midco';
 
       chunks.segments.forEach(segment => {
         const segmentUrl = segment.uri;
