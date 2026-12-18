@@ -2,7 +2,7 @@ FROM alpine:latest
 
 RUN mkdir -p /etc/udhcpc ; echo 'RESOLV_CONF="no"' >> /etc/udhcpc/udhcpc.conf
 
-RUN apk add --update nodejs npm su-exec shadow
+RUN apk add --update nodejs npm su-exec shadow python3 curl
 
 RUN rm -rf /var/cache/apk/*
 
