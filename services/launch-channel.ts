@@ -29,13 +29,10 @@ import {bzzrHandler} from './bzzr-handler';
 
 const checkingStream = {};
 
-const startChannelStream = async (channelId: string, appUrl: string) => {
-  if (appStatus.channels[channelId].player || checkingStream[channelId]) {
-    return;
-  }
+// A start that never answers must not block its channel for good, so it is abandoned after this long.
+const START_TIMEOUT_MS = 45_000;
 
-  checkingStream[channelId] = true;
-
+const startChannelStreamUnguarded = async (channelId: string, appUrl: string) => {
   let url: string;
   let headers: THeaderInfo;
 
@@ -138,8 +135,32 @@ const startChannelStream = async (channelId: string, appUrl: string) => {
       }
     }
   }
+};
 
-  checkingStream[channelId] = false;
+const startChannelStream = async (channelId: string, appUrl: string) => {
+  if (appStatus.channels[channelId].player || checkingStream[channelId]) {
+    return;
+  }
+
+  checkingStream[channelId] = true;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    await Promise.race([
+      startChannelStreamUnguarded(channelId, appUrl),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`no result after ${START_TIMEOUT_MS} ms`)), START_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (e) {
+    console.log(`Channel #${channelId} did not start: ${e instanceof Error ? e.message : e}`);
+    removeChannelStatus(channelId);
+  } finally {
+    clearTimeout(timer);
+    // Always release the channel: a start that threw or hung used to leave it blocked until a restart.
+    checkingStream[channelId] = false;
+  }
 };
 
 export const launchChannel = async (channelId: string, appUrl: string): Promise<void> => {
