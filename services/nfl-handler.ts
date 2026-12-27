@@ -17,6 +17,7 @@ import {
   getCodeChallenge,
   getRandomVisitorMid,
   normalTimeRange,
+  removeWithdrawnEntries,
 } from './shared-helpers';
 import {debug} from './debug';
 import {usesLinear} from './misc-db-service';
@@ -202,6 +203,8 @@ const TV_DEVICE_INFO = {
   versionName: '18.0.65.101385778',
 };
 
+const MISSING_ASSET_REFRESH_COOLDOWN_MS = 60 * 1000;
+
 const DEFAULT_CATEGORIES = ['NFL', 'NFL+', 'Football'];
 
 const nflConfigPath = path.join(configPath, 'nfl_tokens.json');
@@ -270,6 +273,20 @@ const parseAirings = async (events: INFLEvent[]) => {
         }),
       });
     }
+  }
+};
+
+const LINEAR_CALL_SIGNS = ['NFLNETWORK', 'NFLNRZ', 'NFLDIGITAL1_OO_v3'];
+
+// Drops cached linear entries that the schedule fetch no longer returns: upstream withdrew them, usually
+// while publishing a replacement on the same channel.
+const removeWithdrawnLinearEntries = async (events: INFLEvent[]) => {
+  for (const callSign of LINEAR_CALL_SIGNS) {
+    const fetched = events
+      .filter(e => e.callSign === callSign)
+      .map(e => ({id: e.externalId, start: moment(e.startTime).valueOf()}));
+
+    await removeWithdrawnEntries({channel: callSign, from: 'nfl+', linear: true}, fetched);
   }
 };
 
@@ -502,10 +519,26 @@ class NflHandler {
       }
 
       await parseAirings(events);
+      await removeWithdrawnLinearEntries(events);
     } catch (e) {
       console.error(e);
       console.log('Could not parse NFL events');
     }
+  };
+
+  private lastMissingAssetRefresh = 0;
+
+  // A 404 usually means upstream replaced the asset between schedule refreshes. Refresh once so
+  // the next tune selects the replacement; the cooldown keeps repeated 404s from looping.
+  private refreshAfterMissingAsset = async (): Promise<void> => {
+    const now = Date.now();
+
+    if (now - this.lastMissingAssetRefresh < MISSING_ASSET_REFRESH_COOLDOWN_MS) {
+      return;
+    }
+
+    this.lastMissingAssetRefresh = now;
+    await this.getSchedule();
   };
 
   public getEventData = async (id: string): Promise<TChannelPlaybackInfo> => {
@@ -542,6 +575,10 @@ class NflHandler {
     } catch (e) {
       console.error(e);
       console.log('Could not start playback');
+
+      if (axios.isAxiosError(e) && e.response?.status === 404) {
+        await this.refreshAfterMissingAsset();
+      }
     }
   };
 
