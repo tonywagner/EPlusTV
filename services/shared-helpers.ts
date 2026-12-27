@@ -74,6 +74,50 @@ export const cleanEntries = async (): Promise<void> => {
   await db.entries.removeAsync({end: {$lt: now}}, {multi: true});
 };
 
+interface IFetchedEntry {
+  id: string;
+  start: number;
+}
+
+// Removes cached entries that a complete, successful fetch no longer returns, e.g. because the provider
+// withdrew an asset and published a replacement. Call it only after the whole fetch succeeded: an entry
+// missing from a partial response is not a withdrawn one.
+//
+// An entry is only removed if it starts inside the span the response covers (at or after its earliest
+// start), so a long event that began before that span is kept even though the response omits it.
+export const removeWithdrawnEntries = async (
+  match: {from: string; channel?: string | number; linear?: boolean},
+  fetched: IFetchedEntry[],
+): Promise<number> => {
+  const starts = fetched.map(f => f.start).filter(start => Number.isFinite(start));
+
+  if (starts.length === 0) {
+    return 0;
+  }
+
+  const fetchedIds = new Set(fetched.map(f => f.id));
+
+  const cached = await db.entries.findAsync<IEntry>({
+    from: match.from,
+    ...(match.channel !== undefined && {channel: match.channel}),
+    ...(match.linear !== undefined && {linear: match.linear}),
+    end: {$gt: Date.now()},
+    start: {$gte: Math.min(...starts)},
+  });
+
+  let removed = 0;
+
+  for (const entry of cached) {
+    if (!fetchedIds.has(entry.id)) {
+      console.log('Removing withdrawn entry: ', entry.name);
+      await db.entries.removeAsync({id: entry.id}, {});
+      removed++;
+    }
+  }
+
+  return removed;
+};
+
 export const removeAllEntries = async (): Promise<void> => {
   await db.schedule.removeAsync({}, {multi: true});
   await db.entries.removeAsync({}, {multi: true});

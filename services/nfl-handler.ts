@@ -17,6 +17,7 @@ import {
   getCodeChallenge,
   getRandomVisitorMid,
   normalTimeRange,
+  removeWithdrawnEntries,
 } from './shared-helpers';
 import {debug} from './debug';
 import {usesLinear} from './misc-db-service';
@@ -277,37 +278,15 @@ const parseAirings = async (events: INFLEvent[]) => {
 
 const LINEAR_CALL_SIGNS = ['NFLNETWORK', 'NFLNRZ', 'NFLDIGITAL1_OO_v3'];
 
-// Drops cached linear entries that upstream withdrew while publishing an overlapping replacement
-// on the same channel. Entries with no replacement in the response are kept.
+// Drops cached linear entries that the schedule fetch no longer returns: upstream withdrew them, usually
+// while publishing a replacement on the same channel.
 const removeWithdrawnLinearEntries = async (events: INFLEvent[]) => {
-  const fetchedIds = new Set(events.map(e => e.externalId));
-
   for (const callSign of LINEAR_CALL_SIGNS) {
-    const replacements = events
+    const fetched = events
       .filter(e => e.callSign === callSign)
-      .map(e => ({start: moment(e.startTime).valueOf(), end: moment(e.startTime).add(e.duration, 'seconds').valueOf()}))
-      .filter(r => Number.isFinite(r.start) && Number.isFinite(r.end));
+      .map(e => ({id: e.externalId, start: moment(e.startTime).valueOf()}));
 
-    if (replacements.length === 0) {
-      continue;
-    }
-
-    const cached = await db.entries.findAsync<IEntry>({
-      channel: callSign,
-      end: {$gt: Date.now()},
-      from: 'nfl+',
-      linear: true,
-    });
-
-    for (const entry of cached) {
-      const isWithdrawn = !fetchedIds.has(entry.id);
-      const hasReplacement = replacements.some(r => r.start < entry.end && r.end > entry.start);
-
-      if (isWithdrawn && hasReplacement) {
-        console.log('Removing withdrawn NFL asset: ', entry.name);
-        await db.entries.removeAsync({id: entry.id}, {});
-      }
-    }
+    await removeWithdrawnEntries({channel: callSign, from: 'nfl+', linear: true}, fetched);
   }
 };
 
